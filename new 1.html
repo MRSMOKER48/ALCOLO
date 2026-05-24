@@ -1,0 +1,227 @@
+const express = require("express");
+const fs = require("fs");
+const path = require("path");
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+const PASSWORD = "ALCOLO17";
+let used = false;
+
+const AUDIO_FILE = path.join(__dirname, "ALCOLO.mp3");
+
+app.get("/", (req, res) => {
+  res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ALCOLO</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+height:100vh;background:#020202;color:white;font-family:Arial,sans-serif;
+overflow:hidden;display:flex;align-items:center;justify-content:center;
+}
+body:before{
+content:"";position:fixed;inset:0;
+background:url("https://grainy-gradients.vercel.app/noise.svg");
+opacity:.2;pointer-events:none;z-index:4;
+}
+.orb{
+position:fixed;width:420px;height:420px;border-radius:50%;
+background:radial-gradient(circle,rgba(150,0,0,.55),transparent 70%);
+filter:blur(35px);animation:move 8s infinite alternate ease-in-out;
+}
+@keyframes move{
+from{left:-120px;top:5%}
+to{left:55%;top:48%}
+}
+.scan{
+position:fixed;inset:0;
+background:repeating-linear-gradient(to bottom,rgba(255,255,255,.035) 0px,rgba(255,255,255,.035) 1px,transparent 3px,transparent 6px);
+pointer-events:none;z-index:3;
+}
+.card{
+width:90%;max-width:440px;text-align:center;padding:40px 25px;
+background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.14);
+backdrop-filter:blur(15px);box-shadow:0 0 60px rgba(120,0,0,.35);
+position:relative;z-index:2;animation:appear .9s ease;
+}
+@keyframes appear{
+from{opacity:0;transform:translateY(25px) scale(.96)}
+to{opacity:1;transform:translateY(0) scale(1)}
+}
+.small{font-size:11px;letter-spacing:4px;opacity:.6}
+h1{
+font-size:48px;letter-spacing:9px;margin:12px 0;
+text-shadow:0 0 18px #a00000;animation:flicker 2.5s infinite;
+}
+@keyframes flicker{
+0%,100%{opacity:1}
+92%{opacity:1}
+93%{opacity:.45}
+94%{opacity:1}
+97%{opacity:.7}
+}
+p{opacity:.72;font-size:14px;margin:12px 0}
+input{
+width:100%;padding:16px;margin-top:18px;background:#050505;color:white;
+border:1px solid rgba(255,255,255,.2);outline:none;text-align:center;
+letter-spacing:3px;
+}
+input:focus{border-color:#8b0000;box-shadow:0 0 18px rgba(150,0,0,.5)}
+button{
+width:100%;padding:16px;margin-top:18px;border:0;background:#760000;
+color:white;font-weight:bold;letter-spacing:3px;cursor:pointer;transition:.25s;
+}
+button:hover{background:#b00000;transform:scale(1.02)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.hidden{display:none}
+#error{color:#ff3b3b;font-size:13px;margin-top:12px}
+.visualizer{height:85px;display:flex;align-items:center;justify-content:center;gap:6px;margin:20px 0}
+.visualizer span{
+width:5px;height:20px;background:#b40000;box-shadow:0 0 12px #7a0000;
+animation:sound .8s infinite ease-in-out;
+}
+.visualizer span:nth-child(2){animation-delay:.1s}
+.visualizer span:nth-child(3){animation-delay:.2s}
+.visualizer span:nth-child(4){animation-delay:.3s}
+.visualizer span:nth-child(5){animation-delay:.4s}
+.visualizer span:nth-child(6){animation-delay:.2s}
+.visualizer span:nth-child(7){animation-delay:.35s}
+@keyframes sound{
+0%,100%{height:18px;opacity:.45}
+50%{height:75px;opacity:1}
+}
+.circle{
+width:130px;height:130px;border-radius:50%;border:1px solid rgba(255,255,255,.15);
+margin:25px auto;display:flex;align-items:center;justify-content:center;
+box-shadow:0 0 35px rgba(150,0,0,.4);animation:pulse 2s infinite;
+}
+@keyframes pulse{
+0%{transform:scale(1);box-shadow:0 0 20px rgba(150,0,0,.3)}
+50%{transform:scale(1.04);box-shadow:0 0 55px rgba(150,0,0,.65)}
+100%{transform:scale(1);box-shadow:0 0 20px rgba(150,0,0,.3)}
+}
+audio{display:none}
+</style>
+</head>
+<body>
+
+<div class="orb"></div>
+<div class="scan"></div>
+
+<div class="card" id="access">
+  <div class="small">PRIVATE PRE-RELEASE</div>
+  <h1>ALCOLO</h1>
+  <p>one listen only — no replay</p>
+  <input id="code" placeholder="ENTER ACCESS CODE">
+  <button onclick="unlock()">UNLOCK</button>
+  <p>Once unlocked, this access dies forever.</p>
+  <div id="error"></div>
+</div>
+
+<div class="card hidden" id="player">
+  <div class="small" style="color:#ff3030;opacity:1">ACCESS GRANTED</div>
+  <h1>LISTEN</h1>
+  <p>do not refresh. do not leave.</p>
+
+  <div class="circle">29/05</div>
+
+  <div class="visualizer">
+    <span></span><span></span><span></span><span></span>
+    <span></span><span></span><span></span>
+  </div>
+
+  <button id="playBtn" onclick="play()">PLAY ALCOLO</button>
+  <p id="status">Your only listen is waiting.</p>
+  <audio id="audio" src="/stream"></audio>
+</div>
+
+<div class="card hidden" id="closed">
+  <div class="small" style="color:#ff3030;opacity:1">ACCESS CLOSED</div>
+  <h1>NO REPLAY</h1>
+  <p>Your private listen has already been used.</p>
+</div>
+
+<script>
+async function unlock(){
+  const code = document.getElementById("code").value.trim();
+  const res = await fetch("/unlock",{
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({code})
+  });
+
+  const data = await res.json();
+
+  if(!data.ok){
+    document.getElementById("access").classList.add("hidden");
+    document.getElementById("closed").classList.remove("hidden");
+    return;
+  }
+
+  document.getElementById("access").classList.add("hidden");
+  document.getElementById("player").classList.remove("hidden");
+}
+
+function play(){
+  const audio = document.getElementById("audio");
+  const btn = document.getElementById("playBtn");
+  const status = document.getElementById("status");
+
+  audio.play();
+  btn.disabled = true;
+  btn.innerText = "PLAYING...";
+  status.innerText = "ALCOLO is playing. This moment will not repeat.";
+}
+
+document.getElementById("audio").addEventListener("ended",()=>{
+  document.getElementById("player").classList.add("hidden");
+  document.getElementById("closed").classList.remove("hidden");
+});
+
+document.addEventListener("contextmenu",e=>e.preventDefault());
+document.addEventListener("keydown",e=>{
+  if(e.key==="F12" || (e.ctrlKey && e.shiftKey && ["I","J","C"].includes(e.key)) || (e.ctrlKey && e.key==="U")){
+    e.preventDefault();
+  }
+});
+</script>
+
+</body>
+</html>
+  `);
+});
+
+app.use(express.json());
+
+app.post("/unlock", (req, res) => {
+  const code = String(req.body.code || "").trim();
+
+  if (code !== PASSWORD) {
+    return res.status(403).json({ ok: false });
+  }
+
+  if (used) {
+    return res.status(403).json({ ok: false });
+  }
+
+  used = true;
+  return res.json({ ok: true });
+});
+
+app.get("/stream", (req, res) => {
+  if (!used) return res.status(403).send("ACCESS DENIED");
+
+  res.setHeader("Content-Type", "audio/mpeg");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+
+  fs.createReadStream(AUDIO_FILE).pipe(res);
+});
+
+app.listen(PORT, () => {
+  console.log("ALCOLO running on http://localhost:" + PORT);
+});
