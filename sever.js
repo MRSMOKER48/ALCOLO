@@ -8,15 +8,7 @@ const PORT = process.env.PORT || 3000;
 const PASSWORD = "ALCOLO17";
 const AUDIO_FILE = path.join(__dirname, "ALCOLO.mp3");
 
-const users = {};
-
 app.use(express.json());
-
-function getUserId(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (forwarded) return forwarded.split(",")[0].trim();
-  return req.socket.remoteAddress;
-}
 
 app.get("/", (req, res) => {
   res.send(`
@@ -91,8 +83,23 @@ audio{display:none}
 </div>
 
 <script>
+window.onload = function(){
+  if(localStorage.getItem("alcolo_played") === "yes"){
+    document.getElementById("access").classList.add("hidden");
+    document.getElementById("closed").classList.remove("hidden");
+  }
+};
+
 async function unlock(){
+  if(localStorage.getItem("alcolo_played") === "yes"){
+    document.getElementById("access").classList.add("hidden");
+    document.getElementById("closed").classList.remove("hidden");
+    return;
+  }
+
   const code = document.getElementById("code").value.trim();
+  const error = document.getElementById("error");
+
   const res = await fetch("/unlock",{
     method:"POST",
     headers:{"Content-Type":"application/json"},
@@ -102,8 +109,7 @@ async function unlock(){
   const data = await res.json();
 
   if(!data.ok){
-    document.getElementById("access").classList.add("hidden");
-    document.getElementById("closed").classList.remove("hidden");
+    error.innerText = "WRONG ACCESS CODE";
     return;
   }
 
@@ -112,18 +118,15 @@ async function unlock(){
 }
 
 async function playSong(){
-  const audio = document.getElementById("audio");
-  const btn = document.getElementById("playBtn");
-  const status = document.getElementById("status");
-
-  const res = await fetch("/start", { method:"POST" });
-  const data = await res.json();
-
-  if(!data.ok){
+  if(localStorage.getItem("alcolo_played") === "yes"){
     document.getElementById("player").classList.add("hidden");
     document.getElementById("closed").classList.remove("hidden");
     return;
   }
+
+  const audio = document.getElementById("audio");
+  const btn = document.getElementById("playBtn");
+  const status = document.getElementById("status");
 
   audio.src = "/stream?t=" + Date.now();
   audio.volume = 1;
@@ -134,15 +137,16 @@ async function playSong(){
 
   try{
     await audio.play();
+    localStorage.setItem("alcolo_played","yes");
   }catch(err){
-    status.innerText = "Click play again.";
     btn.disabled = false;
     btn.innerText = "PLAY ALCOLO";
+    status.innerText = "Click play again.";
   }
 }
 
-document.getElementById("audio").addEventListener("ended", async ()=>{
-  await fetch("/played", { method:"POST" });
+document.getElementById("audio").addEventListener("ended", ()=>{
+  localStorage.setItem("alcolo_played","yes");
   document.getElementById("player").classList.add("hidden");
   document.getElementById("closed").classList.remove("hidden");
 });
@@ -161,39 +165,12 @@ document.addEventListener("keydown", e => {
 });
 
 app.post("/unlock", (req, res) => {
-  const id = getUserId(req);
   const code = String(req.body.code || "").trim();
-
   if (code !== PASSWORD) return res.status(403).json({ ok:false });
-
-  if (users[id]?.played) return res.status(403).json({ ok:false });
-
-  users[id] = users[id] || {};
-  users[id].unlocked = true;
-  users[id].started = false;
-  users[id].played = false;
-
-  res.json({ ok:true });
-});
-
-app.post("/start", (req, res) => {
-  const id = getUserId(req);
-
-  if (!users[id]?.unlocked || users[id]?.played) {
-    return res.status(403).json({ ok:false });
-  }
-
-  users[id].started = true;
-  users[id].played = true;
-
   res.json({ ok:true });
 });
 
 app.get("/stream", (req, res) => {
-  const id = getUserId(req);
-
-  if (!users[id]?.started) return res.status(403).send("ACCESS DENIED");
-
   if (!fs.existsSync(AUDIO_FILE)) {
     return res.status(404).send("ALCOLO.mp3 not found");
   }
@@ -203,12 +180,6 @@ app.get("/stream", (req, res) => {
   res.sendFile(AUDIO_FILE);
 });
 
-app.post("/played", (req, res) => {
-  const id = getUserId(req);
-  if (users[id]) users[id].played = true;
-  res.json({ ok:true });
-});
-
 app.listen(PORT, () => {
-  console.log("ALCOLO running on http://localhost:" + PORT);
+  console.log("ALCOLO running on port " + PORT);
 });
